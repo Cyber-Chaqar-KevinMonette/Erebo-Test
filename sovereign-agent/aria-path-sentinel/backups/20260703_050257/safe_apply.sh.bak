@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# safe_apply.sh <aria-module> [--yes] — apply ANY staged module SAFELY, regardless of the script's own guards.
+# Wraps the module's apply_*.sh with god-tier guards so even the 97 scripts that lack them become safe:
+#   1. cockpit-stopped guard   2. snapshot (registration files + a src file-list for rollback)
+#   3. pre-apply Tribunal + 14-gen foresight gate   4. run the apply script
+#   5. post-apply: module tests + floor_check   6. AUTO-ROLLBACK on any failure   7. report backup path
+set -uo pipefail
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$REPO_ROOT"
+VENV_PY="$REPO_ROOT/.venv/bin/python"
+MOD="${1:-}"; YES="${2:-}"
+[[ -z "$MOD" ]] && { echo "usage: safe_apply.sh <aria-module> [--yes]"; exit 2; }
+MOD="${MOD%/}"; MOD="$(basename "$MOD")"
+[[ -d "$REPO_ROOT/$MOD" ]] || { echo "ERROR: no such module: $MOD"; exit 2; }
+SCRIPT="$(ls "$REPO_ROOT/$MOD"/apply_*.sh 2>/dev/null | head -1)"
+[[ -f "$SCRIPT" ]] || { echo "ERROR: no apply script in $MOD"; exit 2; }
+
+TOOLS_INIT="src/sovereign_agent/tools/__init__.py"
+STEW_INIT="src/sovereign_agent/stewardship/__init__.py"
+SNAP="$REPO_ROOT/$MOD/.safe_apply_snapshot"
+
+echo "════════ SAFE-APPLY: $MOD ════════"
+
+# 1. cockpit-stopped guard (enforced even if the script lacks it)
+if pgrep -f "sovereign cockpit" >/dev/null 2>&1; then
+  echo "⛔ cockpit is RUNNING — stop it before applying (safe_apply refuses to mutate live src beneath it)."; exit 1
+fi
+[[ -x "$VENV_PY" ]] || { echo "⛔ venv missing."; exit 1; }
+
+# 2. snapshot for rollback (registration files + the current src .py file-list)
+rm -rf "$SNAP"; mkdir -p "$SNAP"
+[[ -f "$TOOLS_INIT" ]] && cp "$TOOLS_INIT" "$SNAP/tools_init.bak"
+[[ -f "$STEW_INIT" ]] && cp "$STEW_INIT" "$SNAP/stew_init.bak"
+find src tests -name '*.py' 2>/dev/null | sort > "$SNAP/files_before.txt"
+find src tests -type d 2>/dev/null | sort > "$SNAP/dirs_before.txt"
+echo "  ✓ snapshot taken → $SNAP"
+
+rollback() {
+  echo "  ↩ ROLLING BACK…"
+  [[ -f "$SNAP/tools_init.bak" ]] && cp "$SNAP/tools_init.bak" "$TOOLS_INIT"
+  [[ -f "$SNAP/stew_init.bak" ]] && cp "$SNAP/stew_init.bak" "$STEW_INIT"
+  # remove files that appeared after the snapshot (newly-copied payload/tests)
+  find src tests -name '*.py' 2>/dev/null | sort > "$SNAP/files_after.txt"
+  comm -13 "$SNAP/files_before.txt" "$SNAP/files_after.txt" | while read -r f; do
+    [[ -n "$f" ]] && rm -f "$f" && echo "      removed new file: $f"
+  done
+  # prune newly-created directories that weren't present before (deepest first), if now empty
+  find src tests -type d 2>/dev/null | sort > "$SNAP/dirs_after.txt"
+  comm -13 "$SNAP/dirs_before.txt" "$SNAP/dirs_after.txt" | sort -r | while read -r d; do
+    [[ -n "$d" && -d "$d" ]] && rmdir "$d" 2>/dev/null && echo "      removed new dir: $d"
+  done
+  echo "  ↩ rollback complete — live src restored to pre-apply state."
+}
+
+# 3. pre-apply Tribunal + 14-gen foresight gate (advisory; human decides)
+echo "  → pre-apply gate (Tribunal + 14-gen foresight)…"
+if [[ -x scripts/pre_apply_gate.sh ]]; then
+  if ! scripts/pre_apply_gate.sh "$MOD" >/tmp/_sa_gate.out 2>&1; then
+    echo "  ⚠ gate flagged a concern:"; grep -E "VERDICT|risk:" /tmp/_sa_gate.out | head -4 | sed 's/^/      /'
+    if [[ "$YES" != "--yes" ]]; then
+      echo "  Re-run with --yes to apply anyway, or address the concern first."; exit 1
+    fi
+    echo "  (--yes given — proceeding despite the gate.)"
+  else
+    grep -E "GATE:" /tmp/_sa_gate.out | head -1 | sed 's/^/      /'
+  fi
+fi
+
+# 4. run the apply script
+echo "  → running $(basename "$SCRIPT")…"
+if ! bash "$SCRIPT" >/tmp/_sa_apply.out 2>&1; then
+  echo "  ✗ apply script FAILED:"; tail -8 /tmp/_sa_apply.out | sed 's/^/      /'
+  rollback; echo "════════ SAFE-APPLY: FAILED + ROLLED BACK ════════"; exit 1
+fi
+echo "  ✓ apply script ran"
+
+# 5. post-apply verification: module tests + floor
+slug="${MOD#aria-}"; slug="${slug//-/_}"
+testfile="tests/test_${slug}.py"
+ok=1
+if [[ -f "$testfile" ]]; then
+  if "$VENV_PY" -m pytest "$testfile" -q >/tmp/_sa_test.out 2>&1; then
+    echo "  ✓ module tests pass"
+  else
+    echo "  ✗ module tests FAILED:"; tail -6 /tmp/_sa_test.out | sed 's/^/      /'; ok=0
+  fi
+fi
+if [[ -x scripts/floor_check.sh ]]; then
+  scripts/floor_check.sh --quiet >/dev/null 2>&1 && echo "  ✓ floor still MET" || { echo "  ✗ floor regressed"; ok=0; }
+fi
+
+# 6. auto-rollback on any post-apply failure
+if [[ $ok -eq 0 ]]; then
+  rollback; echo "════════ SAFE-APPLY: VERIFICATION FAILED + ROLLED BACK ════════"; exit 1
+fi
+
+echo "  ✓ applied + verified. Snapshot kept at $SNAP (rollback: restore from there)."
+echo "════════ SAFE-APPLY: $MOD APPLIED SAFELY 💛 ════════"

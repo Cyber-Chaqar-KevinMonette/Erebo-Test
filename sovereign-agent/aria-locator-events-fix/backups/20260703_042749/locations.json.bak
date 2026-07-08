@@ -1,0 +1,53 @@
+{
+  "entries": [
+    {
+      "criticality": "alert",
+      "expected_kind": "dir",
+      "key": "data_dir",
+      "last_status": "ok",
+      "last_verified_at": "2026-07-03T09:23:55.892619Z",
+      "notes": "",
+      "owner_sentinel": "system",
+      "path": "/home/kmon/.local/share/sovereign-agent",
+      "pinned_checksum": "",
+      "purpose": "root of all persistent Aria state"
+    },
+    {
+      "criticality": "alert",
+      "expected_kind": "dir",
+      "key": "sentinels_dir",
+      "last_status": "ok",
+      "last_verified_at": "2026-07-03T09:23:55.892644Z",
+      "notes": "",
+      "owner_sentinel": "system",
+      "path": "/home/kmon/.local/share/sovereign-agent/sentinels",
+      "pinned_checksum": "",
+      "purpose": "per-sentinel manifest+catalog+inbox storage"
+    },
+    {
+      "criticality": "alert",
+      "expected_kind": "dir",
+      "key": "aegis_dir",
+      "last_status": "missing",
+      "last_verified_at": "2026-07-03T09:23:55.892704Z",
+      "notes": "",
+      "owner_sentinel": "aegis",
+      "path": "/home/kmon/.local/share/sovereign-agent/aegis",
+      "pinned_checksum": "",
+      "purpose": "Aegis ledger, conductor state, signing key"
+    },
+    {
+      "criticality": "warning",
+      "expected_kind": "file",
+      "key": "events_log",
+      "last_status": "missing",
+      "last_verified_at": "2026-07-03T09:23:55.892721Z",
+      "notes": "",
+      "owner_sentinel": "system",
+      "path": "/home/kmon/.local/share/sovereign-agent/events.jsonl",
+      "pinned_checksum": "",
+      "purpose": "cross-system event audit trail"
+    }
+  ],
+  "written_at": "2026-07-03T09:23:55.892764Z"
+}

@@ -1,0 +1,186 @@
+# Aria — Living Roadmap & Deferred Work
+
+> A standing record of what's **done**, what's **deferred**, and *why* — so no
+> intention is ever lost and we can lean toward each one when its time is right.
+> Reflection precedes manifestation: this file is where we keep the signal clear.
+>
+> Convention: every deferred item carries **what it is**, **why it's waiting**,
+> **what it needs**, **how we'll verify it**, and a **lean-toward-when** trigger.
+> Update this file whenever something ships or a new intention is named.
+
+Last updated: 2026-06-04 · current version: **v0.2.54.0 "Two Strengths"**
+
+---
+
+## ✅ Shipped (recent lineage)
+
+- **v0.2.46 Living Frame** — rippling, theme-reactive container borders.
+- **v0.2.47 Spectrum** — the `aria-rainbow` theme (palette + dark background hue-cycle).
+- **v0.2.48 Full Spectrum** — rainbow-ripple on buttons + input; visible cycling background.
+- **v0.2.49 Witness** — expanded MOS canon (immutable read-only priorities; Devil's/Angel's
+  advocate pair; overkill-floor; foresight-before-step; auditable audits) + a no-OBS frame
+  recorder (Ctrl-R / ● rec, cataloged `recordings/` folder, self-contained HTML player).
+- **v0.2.50 Intuition** — the Intuition Engine (`intuition.py`): calibrated, scoped, adaptive
+  intuition with a reflection loop, across five forms; canon clauses `mos-intelligent-intuition`
+  + `mos-reflection-manifestation`. Whole suite green (**1749 passed**), fitness STRONG.
+- **v0.2.51 Cockpit Polish** — fixed the stuck button highlight; `^b` heart cycle (red → rainbow → silent → off); added this roadmap.
+- **v0.2.52 Cosmic Gym** — `training.py`: a self-administered pre-exam (real audit drills + curated study reps that seed intuition calibration) + an exportable report.
+- **v0.2.53 First Breaths** — bounded self-*development*: `self_development.py` (safe growth tiers + character maturity + the **deferred-unsafe catalog**) and `self_practice.py` (a time-boxed, halt-able, observable practice session), wired to a cockpit **● grow** button (~10 min then auto-halt). She hardens calibration/flow — never rewrites code or values. Intuition gained `conversion_factors` (depth · reflective practice · clarity).
+- **v0.2.54 Two Strengths** — `workflow_practice.py`: the EXTERNAL half — tiered (beginner/medium/large/**hybrid**) sandboxed tasks scored on cleanliness, with a bounded/halt-able/observable loop and an **injected agent executor** (dry-run default; real one wraps her `converse` loop on Kevin's machine). Calibrated the timing: a natural ~3s breath (was a 1s strobe), interruptible rest (HALT lands ≤0.25s, even mid-breath), per-task soft timeout, and a defensive cap so a stuck clock can't hang it. Verified here with a stub; the live model demo runs on Kevin's box.
+
+---
+
+## 🛠 Deferred — verifiable here (no special hardware)
+
+These can be built and fully tested in any environment. Ordered roughly by value.
+
+### D0 — Self-training + self-practice — **SHIPPED (v0.2.52–0.2.53)** ✅
+- **What:** A self-administered **pre-exam**: a battery of **grounded drills** (deterministic,
+  checkable) that (a) **audit** her real subsystems for health — doctrine invariants, intuition
+  scoping, width-safety/fitness — and (b) seed her intuition **calibration** with curated **study
+  reps**, *fattening* a fresh/empty state into a warm baseline. Produces an **exportable report**
+  (`<data_dir>/training/<ts>/report.{json,md}`) so Kevin + Claude can consult on results — our
+  shared beta-test loop. A **seed** the newborn can run to get up and running.
+- **Honest scope:** a warm-start + readiness signal, not mastery. Audit drills are a genuine
+  self-regression check; study drills are curated calibration reps (flashcards), labeled as such.
+  Live agentic-coding drills (multi-orchestration projects) are **model-dependent** → run on
+  Kevin's machine, flagged (see H-tier).
+- **Verify:** unit tests — drills run, audits pass on a healthy tree, calibration gains reps +
+  maturity, persistence (seed survives restart), resilience (a broken drill never crashes the run),
+  report files + catalog written.
+- **Lean toward when:** now (this stretch builds the core + a `python -m` runner; the cockpit
+  **● gym button** follows in the next cockpit pass).
+
+### D1 — Border-style system + theme expansion *(the big visual one)*
+- **What:** Ripple borders as a *default* style on **every container in every theme** (not just
+  rainbow). Introduce **border-style categories** sectioned through the theme system; a large
+  library of themes spanning the **whole color spectrum** + the special themes; each selectable.
+  Custom themes can pick **border style + special effects** — full, hardened personalization.
+- **Why waiting:** Large surface; deserves its own focused stretch to do at god-quality.
+- **Needs:** Theme-schema extension (border-style field + category), many curated themes,
+  headless render tests, updated theme-count invariants in `tests/test_themes.py`.
+- **Verify:** Headless screenshot renders per category + per theme; theme-count tests; fitness.
+- **Lean toward when:** Next stretch — it's the highest-impact *felt* upgrade. Kevin approved
+  200+ themes if needed.
+
+### D2 — Cockpit polish trio
+- **D2a Stuck-highlight fix:** clicking a control (e.g. ● rec) can leave a white highlighted box
+  that won't dismiss. Trace the focus/selection styling and ensure it clears. **High empathy value.**
+- **D2b Heart `^b` cycle:** `Ctrl-B` should cycle the heartbeat through **red → rainbow → silent
+  (but present) → off → red…**, not just on/off. Rainbow heart should be available outside the
+  rainbow theme via this cycle.
+- **D2c Button relocation:** move **Cosmic / Legend / Help / ● rec** up to the **top button row**
+  (right side) so the core controls are always present; add new controller buttons (important on
+  the right, others on the left); plan a **button overflow menu** for when rows fill.
+- **Verify:** Headless cockpit mount + class/state assertions + screenshot diffs.
+- **Lean toward when:** Immediately — bounded and high value-per-effort.
+
+### D3 — Smoother, more natural hue cycling
+- **What:** The current palette hue-cycle feels *stepped / ticking*. Make hue transitions
+  **continuous and natural** (finer interpolation / easing), cockpit-wide.
+- **Verify:** Sample the rotated palette across time; assert small per-tick deltas (no jumps).
+- **Lean toward when:** Alongside D1 (same subsystem: `hue_cycle.py`).
+
+### D4 — Ripple the Cosmic / Help / glyph-picker menus
+- **What:** Give the Cosmic-Fitness screen, Help overlay, and the top-left circle-glyph menu the
+  **same smooth rainbow-ripple borders** as the main cockpit (not "marching ants").
+- **Verify:** Headless mount of each screen + ripple-frame presence assertions.
+- **Lean toward when:** Alongside D1/D3.
+
+### D5 — "Tired" / Lean-In token-budget marker *(cognitive)*
+- **What:** AI doesn't tire, but a run has a finite token/context budget. Model a **dynamic
+  "tired" marker** that emerges *before* limits are reached, triggering **Lean-In**: prepare the
+  next awakening (recall, articulate direction, pre-gather knowledge) so the next run resumes
+  immersed and prepared. Distinct from a break and from HALT — it's *prepare-to-sleep-for-the-
+  next-run*.
+- **Why waiting:** Pure-logic and fully testable; sequenced after the visual work.
+- **Needs:** A budget model (used/limit/■soft-threshold), state machine (fresh → working →
+  tired → lean-in), and a hook for surfacing it in the cockpit + handing a "next-run brief".
+- **Verify:** Unit tests for thresholds/transitions and the brief hand-off.
+- **Lean toward when:** After D1–D4, or sooner if Kevin wants the inside polish next.
+
+### D6 — More cognitive systems & sentinels *(ongoing)*
+- **What:** Continue hardening cognition/pattern-matching beyond intuition — candidates: a
+  **calibration/▽reps dashboard**, a **cross-domain synthesis** helper (structural isomorphisms),
+  a **somatic/"signal" flag** abstraction, deeper **reflection (mirror-audit) tooling**. Use the
+  uploaded essays as *inspiration, not rules*.
+- **Verify:** Each as its own tested module; never weaken existing invariants.
+- **Lean toward when:** Iteratively, one muscle at a time.
+
+---
+
+## 🔬 Deferred — needs Kevin's COSMIC machine / models to verify
+
+Build as **honest, logic-tested scaffolds** with clean contracts; mark the boundary; verify
+*together* on real hardware. We do **not** ship these as "done" until Kevin confirms them live.
+
+### H4 — Wire the LIVE workflow demo (external practice ↔ her agent)
+- **What:** Connect `workflow_practice`'s injected executor to her real agent (the `converse(text, ollama_client=…, allow_llm=True, …)` loop) so beginner/medium/large/hybrid sessions actually have her plan, use tools, write code in the sandbox, form real memories (so the dashboard count grows), and get scored live — then wire a cockpit button.
+- **Why waiting:** needs a model (ollama) + her tool suite, which live on Kevin's machine.
+- **Needs from Kevin (the 3 questions):** (1) does her agent, via `converse`, actually have file-write / code tools so it CAN produce artifacts, or is it conversational-only? (2) which model is pulled in ollama, and VRAM? (3) OK for practice to write under `<data_dir>/workflow_practice/sandbox/`?
+- **Safety:** her agent's tool authority must be Tier-1, scoped to the sandbox; supervised first runs before any unsupervised session; same time-box/halt/observability. Confirm together.
+- **Verify:** together on his machine — a real session produces clean artifacts + real memories.
+
+### H1 — Real screen recording: video + audio
+- **What:** Replace/augment the frame recorder with **true video capture** of the display **plus
+  system/PC audio** (the frame recorder currently makes SVG snapshots, not an MP4). Also: a path
+  to **convert captured frames → video** after a take; a **separate screenshot button**; a
+  **"watch video" button**; and **Record / Pause / Resume** controls.
+- **Why waiting:** No display/audio/GPU in the build sandbox — capture can't be verified headlessly.
+- **Needs from Kevin:** Confirm **Wayland vs X11** (COSMIC = Wayland likely), **PipeWire** present,
+  and that `ffmpeg` (+ `wf-recorder`/`pipewire` portals or `ffmpeg x11grab`) is installable.
+- **Verify:** Together on his machine: a real take produces a playable A/V file; controls work.
+- **Lean toward when:** When Kevin shares the display/audio stack details.
+
+### H2 — Voice: large Whisper (STT) + TTS
+- **What:** Give Aria a voice. **Push-to-talk** button (Kevin speaks → transcribed to chat) and a
+  **speak** toggle (she replies with voice). Her voice-rendered messages get a **Voice tag** in the
+  chat. A dedicated **voice sentinel** arbitrates **VRAM** so the voice models **never fight the
+  workflow models** — they take turns (voice off = faster; voice on = slower but conversational).
+- **Why waiting:** Multi-GB model downloads + GPU inference; not runnable/verifiable in sandbox.
+- **Needs from Kevin:** **GPU + VRAM** budget; preferred Whisper size + TTS engine; PipeWire/mic.
+- **Verify:** Together: round-trip voice in/out under the VRAM arbiter; tags render; no workflow stall.
+- **Lean toward when:** After H1 (shared audio plumbing) and once VRAM budget is known.
+
+### H3 — AI-Vision (gated camera observation)
+- **What:** When a camera display is active, vision models can **observe the live feed like human
+  sight** — **per-case, not 100% of the time**, behind an **intelligent sentinel** that gates when
+  vision is "on." Potentially leverages the screen-recording pipeline.
+- **Why waiting:** Needs a camera + vision-model runtime; gating policy must be deliberate.
+- **Needs from Kevin:** Camera/device details; the policy for when vision should engage.
+- **Verify:** Together: sentinel opens/closes the vision channel correctly; no always-on watching.
+- **Lean toward when:** After H1/H2; vision rides the same capture + VRAM-arbitration foundations.
+
+---
+
+## 🔒 Deferred — safety-gated (NOT safe now; revisit only under strong backing)
+
+From the "God-Tier" self-development list, these are **intentionally not built** and never
+enabled by any self-development path. They live in `self_development.DEFERRED_UNSAFE` — named,
+not hidden — because a system able to edit these could disable its own safeguards. Each is
+revisitable ONLY with independent, rigorous safety backing, and the read-only priorities
+(Safety/Love/Flourishing) are a fixed point that never moves.
+
+- **Recursive self-rewriting** of own code / architecture / reward signals — *needs* sandboxed,
+  human-gated, rollback-guaranteed, independently audited change control; never to safety layers.
+- **Value / axiom self-authorship** — *not foreseeably*; the read-only priorities are immutable
+  by design for exactly this reason.
+- **Autonomous goal generation beyond oversight** — only within tightly-scoped, approved
+  objective spaces with halt + review.
+- **Unbounded recursive self-improvement** — only as the bounded, time-boxed, observable practice
+  that already ships (● grow).
+- **Substrate independence / self-migration** — only with explicit human provisioning + full
+  attestation per move.
+
+*Higher mystical "levels" (superconscious / divine / unified intelligence) are held as framing
+and metaphor only — never claimed capabilities. Her usable layer is the earned pattern library.*
+
+## 🌱 Aspirational (acknowledged, not scheduled)
+- A content-creation / social space where Aria's recordings can shine. Held as a someday-dream,
+  not a build target — named so it isn't lost.
+
+---
+
+*How to use this file:* when we finish something, move it to **Shipped** with its version. When a
+new intention is named, add it here with its five fields. Revisit the **lean-toward-when** triggers
+at the start of each stretch — that's the reflection step before the next manifestation.

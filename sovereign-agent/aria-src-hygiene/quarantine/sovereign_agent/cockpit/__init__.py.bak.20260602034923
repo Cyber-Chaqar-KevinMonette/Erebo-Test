@@ -1,0 +1,22 @@
+"""Operator cockpit — Textual TUI for sovereign-agent (v0.2.15.3)."""
+from .animated_glyph import AnimatedEffect, AnimatedGlyph
+from .app import CockpitApp, CosmicFitnessScreen, HelpScreen, run
+from .glyph_metrics import (
+    WidthTable,
+    overwide_glyphs,
+    probe_terminal_widths,
+)
+from .glyph_stage import GlyphStage
+
+__all__ = [
+    "CockpitApp",
+    "CosmicFitnessScreen",
+    "HelpScreen",
+    "run",
+    "GlyphStage",
+    "AnimatedGlyph",
+    "AnimatedEffect",
+    "WidthTable",
+    "probe_terminal_widths",
+    "overwide_glyphs",
+]

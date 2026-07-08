@@ -1,0 +1,425 @@
+"""
+╔══════════════════════════════════════════════════════════════════════════╗
+║  cockpit/ripple_border.py — the glow, sent travelling around a frame       ║
+║                                                                            ║
+║  breathing_glyph.py taught a single glyph (and a single ROW of glyphs) to  ║
+║  pulse: a sine-wave alpha modulation, faked over a terminal by blending a  ║
+║  base colour toward the background. BreathingBorder ripples that pulse     ║
+║  along ONE horizontal line by phase-offsetting each cell.                  ║
+║                                                                            ║
+║  This module generalizes that idea to a full RECTANGLE perimeter. The      ║
+║  whole frame is parametrized as a single distance `d` that walks the       ║
+║  outline — top L→R, right T→B, bottom R→L, left B→T — and a travelling     ║
+║  wave `sin(2π·(d − speed·t)/wavelen)` sets each cell's brightness. The      ║
+║  crest sweeps smoothly around all four sides and through the corners,      ║
+║  so the border looks alive without ever breaking into "marching ants":     ║
+║  the trough is tuned to stay clearly visible, so the frame always reads    ║
+║  as a complete border with a glow gliding around it.                       ║
+║                                                                            ║
+║  WHY CUSTOM-RENDERED (not CSS)                                             ║
+║    A Textual CSS border is a single colour. Even per-edge colours give     ║
+║    only a coarse 4-segment sweep. A true per-cell wave needs us to paint   ║
+║    the frame ourselves — so RippleFrame sets `border: none; padding: 1`    ║
+║    (reserving a one-cell ring) and overrides `render_lines` to draw the    ║
+║    rounded box-drawing frame on the OUTER ring while children composite     ║
+║    over the interior, untouched.                                           ║
+║                                                                            ║
+║  WIDTH LAW                                                                  ║
+║    The frame glyphs are the same round box-drawing characters Textual's     ║
+║    own `border: round` uses (╭ ╮ ╰ ╯ ─ │). They are EAW-ambiguous but      ║
+║    project-blessed "convention" tier — exactly the chrome already on        ║
+║    every pane — so this introduces no new width risk.                      ║
+║                                                                            ║
+║  THEME-AWARE                                                                ║
+║    Colours are resolved from the live theme at mount (primary for the      ║
+║    glow, surface for the trough it fades into), so the frame matches        ║
+║    whatever theme is active and re-resolves on theme change.               ║
+║                                                                            ║
+║  REDUCED MOTION / KILL SWITCHES                                            ║
+║    SOV_NO_RIPPLE_BORDER=1   — frame renders once, static, no timer.        ║
+║    SOV_REDUCED_MOTION=1     — same (shared motion-sensitivity switch).     ║
+║    SOV_NO_GLYPH_ANIMATION=1 — same.                                         ║
+║    A static frame is held at the wave midpoint, so the border is still      ║
+║    fully drawn — it simply stops moving.                                    ║
+║                                                                            ║
+║  This module imports cleanly without Textual (the pure maths are usable     ║
+║  in tests); the widget is only defined when Textual is importable,          ║
+║  mirroring breathing_glyph.py / glyph_stage.py.                            ║
+╚══════════════════════════════════════════════════════════════════════════╝
+"""
+from __future__ import annotations
+
+import math
+import os
+import time
+from dataclasses import dataclass, replace
+
+# Kill switches. The dedicated one plus the two shared motion switches honored
+# elsewhere in the cockpit (animated_glyph.py), so "reduce motion" is one flip.
+RIPPLE_KILL_SWITCH_ENV = "SOV_NO_RIPPLE_BORDER"
+REDUCED_MOTION_ENV = "SOV_REDUCED_MOTION"
+ANIM_KILL_SWITCH_ENV = "SOV_NO_GLYPH_ANIMATION"
+
+# Round-border glyphs — identical to Textual's `border: round`. Convention-tier
+# (EAW-ambiguous but project-blessed; the same chrome already on every pane).
+ARC_TL, ARC_TR, ARC_BL, ARC_BR = "\u256d", "\u256e", "\u2570", "\u256f"  # ╭ ╮ ╰ ╯
+EDGE_H, EDGE_V = "\u2500", "\u2502"  # ─ │
+
+# Sensible colour fallbacks if a theme leaves a slot unset (stock Textual
+# themes don't define surface/panel; the cockpit's own themes do).
+_FALLBACK_BASE = "#A78BFA"   # soft violet glow
+_FALLBACK_BG = "#0E0B14"     # near-black surface to fade into
+
+__all__ = [
+    "RIPPLE_KILL_SWITCH_ENV",
+    "REDUCED_MOTION_ENV",
+    "ANIM_KILL_SWITCH_ENV",
+    "ARC_TL", "ARC_TR", "ARC_BL", "ARC_BR", "EDGE_H", "EDGE_V",
+    "RippleParams",
+    "RIPPLE_IDLE", "RIPPLE_BUSY", "RIPPLE_NEWS", "RIPPLE_HALT", "RIPPLE_STAGE",
+    "ripple_motion_disabled",
+    "perimeter_distance_count",
+    "perimeter_alpha",
+    "hex_to_rgb", "rgb_to_hex", "blend_rgb",
+]
+
+
+# ── Tunable wave shapes ──────────────────────────────────────────────────
+#
+# A point on the perimeter completes one brightness cycle every wavelen/speed
+# seconds; `amplitude`/`midpoint` set how far it swings and where it rests.
+# Defaults keep the trough visible (the frame never vanishes) — a glow gliding
+# around a solid border, "alive but not chaotic", per Kevin's "without making
+# it look weird".
+
+
+@dataclass(frozen=True)
+class RippleParams:
+    """One named feel for a rippling frame.
+
+    wavelen:   cells per wave (longer = fewer, broader crests).
+    speed:     cells/second the crest travels around the perimeter.
+    amplitude: 0..1 — how far brightness swings from the midpoint.
+    midpoint:  0..1 — the resting brightness; the wave centres here.
+    color_slot:which theme colour drives the glow ('primary' | 'accent'
+               | 'secondary' | 'error' | 'success' | 'warning').
+    """
+    wavelen: float = 52.0
+    speed: float = 22.0
+    amplitude: float = 0.6
+    midpoint: float = 0.62
+    color_slot: str = "primary"
+
+
+# The cockpit's four moods for the main outer frame, plus a livelier preset for
+# the small GlyphStage. The breathing worker swaps between idle/busy; news and
+# halt are mood signals (§30) the frame can show on demand.
+RIPPLE_IDLE = RippleParams(wavelen=52.0, speed=20.0, amplitude=0.55,
+                           midpoint=0.62, color_slot="primary")
+RIPPLE_BUSY = RippleParams(wavelen=40.0, speed=40.0, amplitude=0.72,
+                           midpoint=0.58, color_slot="accent")
+RIPPLE_NEWS = RippleParams(wavelen=46.0, speed=30.0, amplitude=0.68,
+                           midpoint=0.60, color_slot="accent")
+RIPPLE_HALT = RippleParams(wavelen=30.0, speed=52.0, amplitude=0.85,
+                           midpoint=0.55, color_slot="error")
+# Smaller perimeter → a shorter wavelength reads better on a GlyphStage.
+RIPPLE_STAGE = RippleParams(wavelen=26.0, speed=15.0, amplitude=0.70,
+                            midpoint=0.60, color_slot="secondary")
+
+
+def ripple_motion_disabled() -> bool:
+    """True if any kill switch or reduced-motion flag is set."""
+    return bool(
+        os.environ.get(RIPPLE_KILL_SWITCH_ENV)
+        or os.environ.get(REDUCED_MOTION_ENV)
+        or os.environ.get(ANIM_KILL_SWITCH_ENV)
+    )
+
+
+# ── Pure maths (testable without Textual) ────────────────────────────────
+
+
+def hex_to_rgb(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    if len(h) != 6:
+        return (255, 255, 255)
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def rgb_to_hex(rgb: tuple[float, float, float]) -> str:
+    r, g, b = (max(0, min(255, int(round(c)))) for c in rgb)
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def blend_rgb(base: tuple[int, int, int], bg: tuple[int, int, int],
+              alpha: float) -> tuple[int, int, int]:
+    """Fake alpha: blend `base` toward `bg`. alpha=1 → base, alpha=0 → bg."""
+    a = max(0.0, min(1.0, alpha))
+    return tuple(int(round(bg[i] + (base[i] - bg[i]) * a)) for i in range(3))  # type: ignore[return-value]
+
+
+def perimeter_distance_count(outer_w: int, outer_h: int) -> int:
+    """Total perimeter length in cells used by the parametrization.
+
+    The walk covers top (w) + right (h) + bottom (w) + left (h). Corner cells
+    are counted once (as the start of the top/bottom edges), matching the
+    distance assignment in `perimeter_alpha` / the strip renderer.
+    """
+    return 2 * outer_w + 2 * outer_h
+
+
+def perimeter_alpha(d: float, elapsed: float, params: RippleParams) -> float:
+    """Brightness in [0,1] for a perimeter cell at distance `d`, time `elapsed`.
+
+    A travelling wave: phase advances with `d` and recedes with time, so the
+    crest sweeps around the outline. Clamped to a valid range.
+    """
+    if params.wavelen <= 0:
+        return max(0.0, min(1.0, params.midpoint))
+    phase = (d - params.speed * elapsed) / params.wavelen
+    val = params.midpoint + params.amplitude * 0.5 * math.sin(2 * math.pi * phase)
+    return max(0.0, min(1.0, val))
+
+
+# ── The renderer + widget (require Textual) ──────────────────────────────
+
+try:  # pragma: no cover - exercised only when Textual is present
+    from rich.segment import Segment
+    from rich.style import Style
+    from textual.color import Color
+    from textual.containers import Horizontal
+    from textual.geometry import Region
+    from textual.strip import Strip
+
+    def _rgb_style(fg: tuple[int, int, int] | None,
+                   bg: tuple[int, int, int]) -> Style:
+        bgc = f"rgb({bg[0]},{bg[1]},{bg[2]})"
+        if fg is None:
+            return Style(bgcolor=bgc)
+        return Style(color=f"rgb({fg[0]},{fg[1]},{fg[2]})", bgcolor=bgc, bold=True)
+
+    def _title_cells(title: str, outer_w: int) -> dict[int, str]:
+        """Map x-column → title character for a left-aligned border title.
+
+        Mirrors Textual's `╭─ Title ──…─╮`: corner, one edge dash, then a
+        space-padded label, then dashes to the far corner. Truncated to fit.
+        Returns only the columns the *label text* occupies (the surrounding
+        dashes stay part of the rippling top edge).
+        """
+        if not title:
+            return {}
+        label = f" {title} "
+        start = 2  # after ╭─
+        # Need room for: ╭ ─ <label> ─ ╮  → start + len + 2 (one dash + corner)
+        max_len = outer_w - start - 2
+        if max_len < 1:
+            return {}
+        if len(label) > max_len:
+            label = label[: max(1, max_len)]
+        return {start + i: ch for i, ch in enumerate(label)}
+
+    def ripple_frame_strips(
+        outer_w: int,
+        outer_h: int,
+        elapsed: float,
+        base_rgb: tuple[int, int, int],
+        bg_rgb: tuple[int, int, int],
+        crop: "Region",
+        params: RippleParams,
+        *,
+        title: str | None = None,
+        title_rgb: tuple[int, int, int] | None = None,
+        fill_interior: bool = True,
+    ) -> "list[Strip]":
+        """Render a rippling rounded frame as a list of Strips for `crop`.
+
+        Draws the full outer ring (rows 0 & h-1, cols 0 & w-1) with a per-cell
+        travelling-wave glow, fills the interior with the background colour
+        (children composite over it), optionally paints a left-aligned title
+        into the top edge, then crops to the visible region.
+
+        The coordinate contract (verified): `crop` is the widget's full OUTER
+        region, so the caller passes `self.outer_size` dimensions; children are
+        inset by the widget's padding and drawn by the compositor on top.
+        """
+        w, h = outer_w, outer_h
+        bg_style = _rgb_style(None, bg_rgb)
+        if w < 2 or h < 2:
+            return [Strip.blank(crop.width, bg_style)] * crop.height
+
+        title_map = _title_cells(title, w) if title else {}
+        t_rgb = title_rgb if title_rgb is not None else base_rgb
+
+        def edge_style(d: float) -> Style:
+            a = perimeter_alpha(d, elapsed, params)
+            return _rgb_style(blend_rgb(base_rgb, bg_rgb, a), bg_rgb)
+
+        title_style = _rgb_style(t_rgb, bg_rgb)
+
+        top_n, right_n, bot_n = w, h, w  # distance offsets per edge
+        rows: list[Strip] = []
+        for y in range(h):
+            if y == 0:
+                segs = []
+                for x in range(w):
+                    if x in title_map:
+                        segs.append(Segment(title_map[x], title_style))
+                        continue
+                    g = ARC_TL if x == 0 else (ARC_TR if x == w - 1 else EDGE_H)
+                    segs.append(Segment(g, edge_style(x)))
+                rows.append(Strip(segs, w))
+            elif y == h - 1:
+                segs = []
+                for x in range(w):
+                    g = ARC_BL if x == 0 else (ARC_BR if x == w - 1 else EDGE_H)
+                    segs.append(Segment(g, edge_style(top_n + right_n + (w - 1 - x))))
+                rows.append(Strip(segs, w))
+            else:
+                d_left = top_n + right_n + bot_n + (h - 1 - y)
+                d_right = top_n + y
+                segs = [Segment(EDGE_V, edge_style(d_left))]
+                if w > 2:
+                    if fill_interior:
+                        segs.append(Segment(" " * (w - 2), bg_style))
+                    else:
+                        # Transparent interior: a no-op single space run keeps
+                        # the Strip width correct while letting lower layers show.
+                        segs.append(Segment(" " * (w - 2), Style()))
+                if w > 1:
+                    segs.append(Segment(EDGE_V, edge_style(d_right)))
+                rows.append(Strip(segs, w))
+
+        out: list[Strip] = []
+        for i in range(crop.height):
+            yy = crop.y + i
+            if 0 <= yy < len(rows):
+                out.append(rows[yy].crop(crop.x, crop.x + crop.width))
+            else:
+                out.append(Strip.blank(crop.width, bg_style))
+        return out
+
+    def resolve_theme_rgb(app, *slots: str,
+                          fallback: str) -> tuple[int, int, int]:
+        """Resolve the first available theme colour slot to an RGB tuple.
+
+        Tries the live theme's named slots in order; falls back to `fallback`
+        if none resolve (stock themes leave surface/panel unset).
+        """
+        theme = None
+        try:
+            theme = app.current_theme
+        except Exception:  # noqa: BLE001
+            try:
+                theme = app.get_theme(app.theme)
+            except Exception:  # noqa: BLE001
+                theme = None
+        if theme is not None:
+            for slot in slots:
+                val = getattr(theme, slot, None)
+                if val:
+                    try:
+                        return hex_to_rgb(Color.parse(val).hex)
+                    except Exception:  # noqa: BLE001
+                        continue
+        return hex_to_rgb(fallback)
+
+    class RippleFrame(Horizontal):
+        """A horizontal container whose rounded border ripples with a glow.
+
+        Drop-in for the main `#main` Horizontal: same layout (children laid out
+        left-to-right), but the border is custom-rendered so a glow sweeps
+        around the whole perimeter. Use `set_mode()` to switch the feel
+        (idle / busy / news / halt); the colour is resolved from the live theme.
+
+        CSS contract: `border: none; padding: 1`. The padding reserves the
+        one-cell ring the frame is painted into; children sit inside it.
+        """
+
+        DEFAULT_CSS = """
+        RippleFrame {
+            height: 1fr;
+            border: none;
+            padding: 1;
+            background: $surface;
+        }
+        """
+
+        def __init__(
+            self,
+            *children,
+            params: RippleParams = RIPPLE_IDLE,
+            base_slot_fallback: str = _FALLBACK_BASE,
+            bg_slot_fallback: str = _FALLBACK_BG,
+            tick_seconds: float = 0.06,
+            **kwargs,
+        ) -> None:
+            super().__init__(*children, **kwargs)
+            self._params = params
+            self._base_fallback = base_slot_fallback
+            self._bg_fallback = bg_slot_fallback
+            self._tick = tick_seconds
+            self._t0 = time.monotonic()
+            self._timer = None
+            self._base_rgb = hex_to_rgb(base_slot_fallback)
+            self._bg_rgb = hex_to_rgb(bg_slot_fallback)
+
+        # ── lifecycle ──
+        def on_mount(self) -> None:
+            self._resolve_colors()
+            if ripple_motion_disabled():
+                # Static frame: render once at the wave midpoint, no timer.
+                self.refresh()
+                return
+            self._timer = self.set_interval(self._tick, self.refresh)
+
+        def on_unmount(self) -> None:
+            if self._timer is not None:
+                self._timer.stop()
+                self._timer = None
+
+        def _resolve_colors(self) -> None:
+            self._base_rgb = resolve_theme_rgb(
+                self.app, self._params.color_slot, fallback=self._base_fallback
+            )
+            self._bg_rgb = resolve_theme_rgb(
+                self.app, "surface", "panel", "background",
+                fallback=self._bg_fallback,
+            )
+
+        # ── public API ──
+        def set_params(self, params: RippleParams) -> None:
+            """Swap the wave shape + colour slot at runtime."""
+            self._params = params
+            self._resolve_colors()
+            self.refresh()
+
+        def set_mode(self, mode: str) -> None:
+            """Switch feel by name: 'idle' | 'busy' | 'news' | 'halt'."""
+            preset = {
+                "idle": RIPPLE_IDLE,
+                "busy": RIPPLE_BUSY,
+                "news": RIPPLE_NEWS,
+                "halt": RIPPLE_HALT,
+            }.get(mode, RIPPLE_IDLE)
+            self.set_params(preset)
+
+        def on_theme_change(self, *args) -> None:  # pragma: no cover
+            # Re-resolve colours if the app theme changes under us.
+            self._resolve_colors()
+            self.refresh()
+
+        # ── rendering ──
+        def render_lines(self, crop: "Region") -> "list[Strip]":
+            size = self.outer_size
+            # When motion is disabled, freeze at t=0 so the frame holds a
+            # clean static wave (still fully drawn — it just stops moving).
+            now = 0.0 if ripple_motion_disabled() else (time.monotonic() - self._t0)
+            return ripple_frame_strips(
+                size.width, size.height, now,
+                self._base_rgb, self._bg_rgb, crop, self._params,
+            )
+
+    __all__ += ["RippleFrame", "ripple_frame_strips", "resolve_theme_rgb"]
+
+except ImportError:  # pragma: no cover - Textual not installed
+    pass
